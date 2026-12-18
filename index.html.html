@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa Interactivo - Provincia de Córdoba</title>
+    
+    <!-- Estilos de Leaflet y MarkerCluster -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #eef2f6; }
+        #map { width: 100%; height: 100%; background: #eef2f6; }
+        
+        .panel-control {
+            position: absolute; top: 15px; right: 15px; z-index: 1000;
+            background: white; padding: 16px 18px; border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.14); width: 330px;
+            max-height: calc(100vh - 30px); overflow-y: auto;
+        }
+        .panel-control h3 { margin: 0 0 6px 0; font-size: 16px; color: #1e3a8a; display: flex; align-items: center; justify-content: space-between; }
+        .estado { font-size: 12px; color: #2563eb; margin-bottom: 10px; font-weight: 600; }
+        
+        .config-csv { background: #f8fafc; padding: 8px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 12px; }
+        .config-csv label { display: block; font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 4px; text-transform: uppercase; }
+        .input-group { display: flex; gap: 5px; }
+        .input-group input { flex: 1; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 12px; }
+        .btn-sm { padding: 6px 10px; background: #1e40af; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 12px; font-weight: 600; }
+        .btn-sm:hover { background: #1d4ed8; }
+
+        .filtros-box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; }
+        .filtro-item label { display: block; font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 3px; }
+        .filtro-item select { width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: white; color: #0f172a; }
+        
+        .totales-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; margin-bottom: 12px; }
+        .totales-grid div { background: #f8fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #f1f5f9; }
+        .totales-grid span { color: #64748b; font-size: 11px; display: block; }
+        .totales-grid strong { display: block; font-size: 14px; color: #0f172a; margin-top: 2px; }
+        .totales-grid div.destacado { background: #eff6ff; border-color: #bfdbfe; }
+        .totales-grid div.destacado strong { color: #1d4ed8; }
+
+        .acciones-mapa { display: flex; flex-direction: column; gap: 6px; }
+        .btn-accion {
+            width: 100%; padding: 8px; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: 600; font-size: 12px; transition: all 0.2s;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .btn-calor { background: #f97316; color: white; }
+        .btn-calor:hover { background: #ea580c; }
+        .btn-calor.activo { background: #dc2626; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2); }
+        .btn-rutas { background: #e2e8f0; color: #334155; }
+        .btn-rutas:hover { background: #cbd5e1; }
+        .btn-recargar { background: #2563eb; color: white; }
+        .btn-recargar:hover { background: #1d4ed8; }
+
+        .leyenda-calor {
+            display: none; margin-top: 8px; padding: 8px; background: #fff7ed;
+            border: 1px solid #fed7aa; border-radius: 6px; font-size: 11px; color: #9a3412;
+        }
+        .barra-gradiente {
+            height: 8px; border-radius: 4px; margin: 5px 0 3px 0;
+            background: linear-gradient(to right, #3b82f6, #22c55e, #eab308, #f97316, #ef4444);
+        }
+        .leyenda-labels { display: flex; justify-content: space-between; font-size: 10px; font-weight: 600; }
+
+        .popup-titulo { font-size: 14px; font-weight: bold; color: #1e3a8a; border-bottom: 2px solid #3b82f6; padding-bottom: 4px; margin-bottom: 6px; text-transform: uppercase; }
+        .popup-sub { font-size: 11px; color: #64748b; margin-bottom: 6px; }
+        .popup-tabla { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .popup-tabla td { padding: 3px 2px; border-bottom: 1px solid #f1f5f9; }
+        .popup-tabla td:last-child { font-weight: bold; text-align: right; color: #0f172a; }
+    </style>
+</head>
+<body>
+
+<div class="panel-control">
+    <h3>
+        <span>Mapa Córdoba</span>
+        <button onclick="centrarCordoba()" style="background:none;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;padding:2px 6px;cursor:pointer;color:#475569;" title="Centrar en Córdoba">🎯 Centrar</button>
+    </h3>
+    <div id="estado" class="estado">Listo para conectar Google Sheets</div>
+
+    <!-- Configuración CSV -->
+    <div class="config-csv">
+        <label>Enlace CSV de Google Sheets</label>
+        <div class="input-group">
+            <input type="text" id="input-csv" placeholder="Pegá aquí tu link .csv..." />
+            <button class="btn-sm" onclick="guardarYCargar()">Cargar</button>
+        </div>
+    </div>
+
+    <!-- Filtros encadenados -->
+    <div class="filtros-box">
+        <div class="filtro-item">
+            <label for="filtro-anio">AÑO</label>
+            <select id="filtro-anio" onchange="aplicarFiltros()">
+                <option value="TODOS">Todos los años</option>
+            </select>
+        </div>
+        <div class="filtro-item">
+            <label for="filtro-depto">DEPARTAMENTO</label>
+            <select id="filtro-depto" onchange="onCambioDepto()">
+                <option value="TODOS">Todos los departamentos</option>
+            </select>
+        </div>
+        <div class="filtro-item">
+            <label for="filtro-loc">LOCALIDAD</label>
+            <select id="filtro-loc" onchange="aplicarFiltros()">
+                <option value="TODOS">Todas las localidades</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Totales dinámicos -->
+    <div class="totales-grid">
+        <div><span>Inscriptas</span><strong id="tot-inscriptas">0</strong></div>
+        <div class="destacado"><span>Activas (Calor)</span><strong id="tot-activas">0</strong></div>
+        <div><span>Maternandos</span><strong id="tot-maternandos">0</strong></div>
+        <div><span>Beneficios</span><strong id="tot-beneficios">0</strong></div>
+        <div style="grid-column: span 2;"><span>Inversión Total</span><strong id="tot-inversion">$0</strong></div>
+    </div>
+
+    <!-- Controles visuales -->
+    <div class="acciones-mapa">
+        <button id="btn-calor" class="btn-accion btn-calor" onclick="toggleHeatmap()">
+            🔥 Activar Mapa de Calor (Activas)
+        </button>
+        <div id="leyenda-calor" class="leyenda-calor">
+            <div><strong>Concentración de Activas</strong></div>
+            <div class="barra-gradiente"></div>
+            <div class="leyenda-labels">
+                <span>Menor</span>
+                <span>Media</span>
+                <span>Mayor</span>
+            </div>
+        </div>
+        <button id="btn-rutas" class="btn-accion btn-rutas" onclick="toggleRutas()">
+            🗺️ Mostrar mapa de rutas
+        </button>
+        <button class="btn-accion btn-recargar" onclick="cargarDatos()">
+            ↻ Actualizar datos ahora
+        </button>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<!-- Librerías JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+<script>
+    const COORDENADAS_CORDOBA = {
+        "CAPITAL": [-31.4201, -64.1888], "CORDOBA": [-31.4201, -64.1888],
+        "CALAMUCHITA": [-32.0667, -64.5500], "SANTA ROSA DE CALAMUCHITA": [-32.0691, -64.5363], "VILLA GENERAL BELGRANO": [-31.9772, -64.5594], "EMBALSE": [-32.1833, -64.4167],
+        "COLON": [-31.1833, -64.2833], "JESUS MARIA": [-30.9815, -64.0942], "COLONIA CAROYA": [-31.0264, -64.0725], "UNQUILLO": [-31.2306, -64.3164], "RIO CEBALLOS": [-31.1636, -64.3228], "VILLA ALLENDE": [-31.2944, -64.2953], "LA CALERA": [-31.3447, -64.3353], "MENDIOLAZA": [-31.2667, -64.3000], "SALSIPUEDES": [-31.1333, -64.2833],
+        "CRUZ DEL EJE": [-30.7264, -64.8069], "VILLA DE SOTO": [-30.8553, -64.9986], "SAN MARCOS SIERRAS": [-30.7833, -64.6333],
+        "GENERAL ROCA": [-34.6333, -64.3833], "VILLA HUIDOBRO": [-34.8383, -64.5869], "HUINCA RENANCO": [-34.8394, -64.3769], "JOVITA": [-34.5167, -63.9333], "DEL CAMPILLO": [-34.3833, -64.4833],
+        "GENERAL SAN MARTIN": [-32.4075, -63.2402], "VILLA MARIA": [-32.4075, -63.2402], "VILLA NUEVA": [-32.4333, -63.2500], "ETRURIA": [-32.9333, -63.2500], "TICINO": [-32.6833, -63.4333],
+        "ISCHILIN": [-30.4167, -64.3500], "DEAN FUNES": [-30.4214, -64.3497], "QUILINO": [-30.2167, -64.5000],
+        "JUAREZ CELMAN": [-33.4167, -63.7500], "LA CARLOTA": [-33.4199, -63.2977], "GENERAL CABRERA": [-32.8117, -63.8736], "GENERAL DEHEZA": [-32.7556, -63.7886], "UCACHA": [-33.0333, -63.5000], "ALEJANDRO ROCA": [-33.3500, -63.7167],
+        "MARCOS JUAREZ": [-32.6978, -62.1067], "LEONES": [-32.6617, -62.2967], "CORRAL DE BUSTOS": [-33.2836, -62.1869], "CRUZ ALTA": [-33.0083, -61.8139], "ARIAS": [-33.6417, -62.4028], "MONTE BUEY": [-32.9167, -62.4500],
+        "MINAS": [-31.1167, -65.2500], "SAN CARLOS MINAS": [-31.1786, -65.1025],
+        "POCHO": [-31.4833, -65.3167], "SALSACATE": [-31.3175, -65.0881],
+        "PRESIDENTE ROQUE SAENZ PENA": [-34.1333, -63.3833], "LABOULAYE": [-34.1265, -63.3911], "SERRANO": [-34.4667, -63.5333], "GENERAL LEVALLE": [-34.0167, -63.9167],
+        "PUNILLA": [-31.2500, -64.4833], "COSQUIN": [-31.2439, -64.4656], "VILLA CARLOS PAZ": [-31.4241, -64.4978], "LA FALDA": [-31.0886, -64.4892], "CAPILLA DEL MONTE": [-30.8592, -64.5253], "LA CUMBRE": [-30.9833, -64.4833], "VALLE HERMOSO": [-31.1167, -64.4833], "HUERTA GRANDE": [-31.0667, -64.4833], "TANTI": [-31.3500, -64.6000],
+        "RIO CUARTO": [-33.1232, -64.3493], "VICUNA MACKENNA": [-33.9178, -64.3914], "SAMPACHO": [-33.3833, -64.7167], "ADELIA MARIA": [-33.6333, -64.0167], "CORONEL MOLDES": [-33.6231, -64.5978], "BERROTARAN": [-32.4500, -64.3833], "ALCIRA GIGENA": [-32.7500, -64.3333], "ACHIRAS": [-33.1667, -64.9833],
+        "RIO PRIMERO": [-31.3333, -63.6167], "SANTA ROSA DE RIO PRIMERO": [-31.1536, -63.4019], "MONTE CRISTO": [-31.3417, -63.9444], "LA PARA": [-30.8917, -62.9972],
+        "RIO SECO": [-29.9000, -63.7167], "VILLA DE MARIA": [-29.9044, -63.7222], "SEBASTIAN ELCANO": [-30.1667, -63.5833],
+        "RIO SEGUNDO": [-31.6526, -63.9099], "VILLA DEL ROSARIO": [-31.5561, -63.5347], "ONCATIVO": [-31.9136, -63.6819], "PILAR": [-31.6819, -63.8819], "LAGUNA LARGA": [-31.7764, -63.8014], "LUQUE": [-31.6444, -63.3444], "LAS JUNTURAS": [-31.8333, -63.4500],
+        "SAN ALBERTO": [-31.7167, -65.0000], "VILLA CURA BROCHERO": [-31.7061, -65.0175], "MINA CLAVERO": [-31.7222, -65.0044], "NONO": [-31.7833, -65.0000], "SAN PEDRO": [-31.9333, -65.2167],
+        "SAN JAVIER": [-31.9500, -65.1833], "VILLA DOLORES": [-31.9459, -65.1896], "VILLA DE LAS ROSAS": [-31.9500, -65.0500], "SAN JOSE": [-31.8833, -65.1500],
+        "SAN JUSTO": [-31.4250, -62.0827], "SAN FRANCISCO": [-31.4250, -62.0827], "ARROYITO": [-31.4203, -63.0500], "MORTEROS": [-30.7117, -61.9986], "LAS VARILLAS": [-31.8722, -62.7194], "BRINKMANN": [-30.8667, -62.0333], "FREYRE": [-31.1667, -62.1000], "DEVOTO": [-31.4000, -62.3000], "BALNEARIA": [-31.0083, -62.6667],
+        "SANTA MARIA": [-31.6667, -64.4000], "ALTA GRACIA": [-31.6529, -64.4283], "MALAGUENO": [-31.4667, -64.3500], "DESPENADEROS": [-31.8167, -64.2833], "TOLEDO": [-31.5500, -64.0000], "ANISACATE": [-31.7167, -64.4000],
+        "SOBREMONTE": [-29.7833, -64.2167], "SAN FRANCISCO DEL CHANAR": [-29.7889, -63.9436],
+        "TERCERO ARRIBA": [-32.1667, -63.8000], "RIO TERCERO": [-32.1730, -63.1141], "OLIVA": [-32.0416, -63.5698], "HERNANDO": [-32.4267, -63.7336], "ALMAFUERTE": [-32.1922, -64.2556], "TANCACHA": [-32.2417, -63.9806],
+        "TOTORAL": [-30.7000, -63.9833], "VILLA DEL TOTORAL": [-30.7131, -63.7247], "SINSACATE": [-30.9333, -64.0833],
+        "TULUMBA": [-30.3000, -64.1167], "VILLA TULUMBA": [-30.3986, -64.1244], "SAN JOSE DE LA DORMIDA": [-30.3500, -63.9500], "LUCIO V. MANSILLA": [-29.8000, -64.7167],
+        "UNION": [-32.6333, -62.6833], "BELL VILLE": [-32.6259, -62.6887], "CANALS": [-33.5653, -62.8886], "JUSTINIANO POSSE": [-32.8833, -62.6833], "LABORDE": [-33.1500, -62.8500], "MONTE MAIZ": [-33.2000, -62.6000], "MORRISON": [-32.5833, -62.8333], "NOETINGER": [-32.3667, -62.3167]
+    };
+
+    const boundsCordoba = L.latLngBounds([-35.10, -65.90], [-29.40, -61.60]);
+    const map = L.map('map', {
+        center: [-32.15, -63.80],
+        zoom: 7,
+        minZoom: 7,
+        maxBounds: boundsCordoba,
+        maxBoundsViscosity: 0.85
+    });
+
+    const capaRutas = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 18
+    });
+    let rutasVisibles = false;
+
+    let capaLimiteCordoba = null;
+    fetch('https://apis.datos.gob.ar/georef/api/provincias?id=14&formato=geojson')
+        .then(res => res.json())
+        .then(geojson => {
+            capaLimiteCordoba = L.geoJSON(geojson, {
+                style: {
+                    color: '#1e3a8a',
+                    weight: 2.5,
+                    fillColor: '#ffffff',
+                    fillOpacity: 0.85
+                }
+            }).addTo(map);
+            map.fitBounds(capaLimiteCordoba.getBounds());
+        })
+        .catch(() => console.warn("No se pudo cargar el contorno externo."));
+
+    let clusterGroup = L.markerClusterGroup({
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false,
+        maxClusterRadius: 42
+    });
+    map.addLayer(clusterGroup);
+
+    let heatLayer = null;
+    let heatmapActivo = false;
+    let datosCrudos = [];
+
+    function centrarCordoba() {
+        if (capaLimiteCordoba) {
+            map.fitBounds(capaLimiteCordoba.getBounds());
+        } else {
+            map.setView([-32.15, -63.80], 7);
+        }
+    }
+
+    function toggleRutas() {
+        const btn = document.getElementById('btn-rutas');
+        if (rutasVisibles) {
+            map.removeLayer(capaRutas);
+            if (capaLimiteCordoba) capaLimiteCordoba.setStyle({ fillOpacity: 0.85 });
+            btn.innerHTML = "🗺️ Mostrar mapa de rutas";
+            rutasVisibles = false;
+        } else {
+            capaRutas.addTo(map);
+            if (capaLimiteCordoba) capaLimiteCordoba.setStyle({ fillOpacity: 0.12 });
+            btn.innerHTML = "🗺️ Ocultar mapa de rutas";
+            rutasVisibles = true;
+        }
+    }
+
+    function toggleHeatmap() {
+        const btn = document.getElementById('btn-calor');
+        const leyenda = document.getElementById('leyenda-calor');
+        heatmapActivo = !heatmapActivo;
+
+        if (heatmapActivo) {
+            btn.classList.add('activo');
+            btn.innerHTML = "📍 Volver a marcadores agrupados";
+            leyenda.style.display = "block";
+        } else {
+            btn.classList.remove('activo');
+            btn.innerHTML = "🔥 Activar Mapa de Calor (Activas)";
+            leyenda.style.display = "none";
+        }
+        aplicarFiltros();
+    }
+
+    function normalizarTexto(texto) {
+        if (!texto) return "";
+        return texto.toString().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+    }
+
+    function parsearNumero(val) {
+        if (val === null || val === undefined || val === "") return 0;
+        if (typeof val === 'number') return val;
+        let s = val.toString().replace(/[^0-9.,-]/g, '').trim();
+        if (!s) return 0;
+        if (s.includes(',') && s.includes('.')) {
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else if (s.includes(',')) {
+            s = s.replace(',', '.');
+        } else if ((s.match(/\./g) || []).length > 1) {
+            s = s.replace(/\./g, '');
+        }
+        return parseFloat(s) || 0;
+    }
+
+    const cacheGeocoding = JSON.parse(localStorage.getItem('cache_coords_cba') || '{}');
+
+    async function obtenerCoordenadas(localidad, departamento) {
+        const keyLoc = normalizarTexto(localidad);
+        const keyDepto = normalizarTexto(departamento);
+
+        if (keyLoc && COORDENADAS_CORDOBA[keyLoc]) return COORDENADAS_CORDOBA[keyLoc];
+        if (keyLoc && cacheGeocoding[keyLoc]) return cacheGeocoding[keyLoc];
+
+        if (keyLoc) {
+            try {
+                const query = `${localidad}, ${departamento ? departamento + ', ' : ''}Cordoba, Argentina`;
+                const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`;
+                const resp = await fetch(url);
+                const data = await resp.json();
+                if (data && data.length > 0) {
+                    const coords = [parseFloat(data[0].lat), parseFloat(data[0].lon)];
+                    cacheGeocoding[keyLoc] = coords;
+                    localStorage.setItem('cache_coords_cba', JSON.stringify(cacheGeocoding));
+                    return coords;
+                }
+            } catch (e) {}
+        }
+
+        if (keyDepto && COORDENADAS_CORDOBA[keyDepto]) return COORDENADAS_CORDOBA[keyDepto];
+        return null;
+    }
+
+    function guardarYCargar() {
+        const url = document.getElementById('input-csv').value.trim();
+        if (!url) {
+            alert("Por favor pegá primero el enlace CSV de tu Google Sheet.");
+            return;
+        }
+        localStorage.setItem('url_sheets_cordoba', url);
+        cargarDatos();
+    }
+
+    function cargarDatos() {
+        const urlGuardada = localStorage.getItem('url_sheets_cordoba');
+        if (urlGuardada) {
+            document.getElementById('input-csv').value = urlGuardada;
+        }
+        const url = document.getElementById('input-csv').value.trim();
+        const estadoEl = document.getElementById('estado');
+
+        if (!url) {
+            estadoEl.innerHTML = "⚠️ Pegá el enlace CSV de tu Google Sheet arriba";
+            estadoEl.style.color = "#d97706";
+            return;
+        }
+
+        estadoEl.innerHTML = "⏳ Sincronizando datos...";
+        estadoEl.style.color = "#2563eb";
+
+        const urlSinCache = url + (url.includes('?') ? '&' : '?') + 't=' + new Date().getTime();
+
+        Papa.parse(urlSinCache, {
+            download: true,
+            header: true,
+            skipEmptyLines: true,
+            complete: async function(results) {
+                datosCrudos = [];
+                const aniosSet = new Set();
+                const deptosSet = new Set();
+
+                for (const fila of results.data) {
+                    const keys = Object.keys(fila);
+                    const getVal = (patron) => {
+                        const k = keys.find(key => normalizarTexto(key).includes(patron));
+                        return k ? fila[k] : "";
+                    };
+
+                    const anio = (getVal("ANO") || getVal("AÑO") || "").toString().trim();
+                    const depto = (getVal("DEPARTAMENTO") || "").toString().trim();
+                    const loc = (getVal("LOCALIDAD") || "").toString().trim();
+
+                    if (!depto && !loc) continue;
+
+                    const inscriptas = parsearNumero(getVal("INSCRIPTA"));
+                    const activas = parsearNumero(getVal("ACTIVA"));
+                    const maternandos = parsearNumero(getVal("MATERNANDO"));
+                    const beneficios = parsearNumero(getVal("BENEFICIO"));
+                    const inversion = parsearNumero(getVal("INVERSION") || getVal("INVERSIÓN"));
+
+                    const coords = await obtenerCoordenadas(loc, depto);
+
+                    if (anio) aniosSet.add(anio);
+                    if (depto) deptosSet.add(depto.toUpperCase());
+
+                    datosCrudos.push({
+                        anio,
+                        depto: depto.toUpperCase(),
+                        loc: loc.toUpperCase(),
+                        inscriptas,
+                        activas,
+                        maternandos,
+                        beneficios,
+                        inversion,
+                        coords
+                    });
+                }
+
+                poblarSelect('filtro-anio', Array.from(aniosSet).sort().reverse(), 'Todos los años');
+                poblarSelect('filtro-depto', Array.from(deptosSet).sort(), 'Todos los departamentos');
+                actualizarSelectLocalidades();
+                aplicarFiltros();
+
+                estadoEl.innerHTML = `✅ Conectado (${datosCrudos.length} registros)`;
+                estadoEl.style.color = "#16a34a";
+            },
+            error: function() {
+                estadoEl.innerHTML = "❌ Error al leer CSV. Revisá que esté publicado en la web.";
+                estadoEl.style.color = "#dc2626";
+            }
+        });
+    }
+
+    function poblarSelect(id, items, textoDefault) {
+        const sel = document.getElementById(id);
+        const valPrevio = sel.value;
+        sel.innerHTML = `<option value="TODOS">${textoDefault}</option>`;
+        items.forEach(item => {
+            const opt = document.createElement('option');
+            opt.value = item;
+            opt.textContent = item;
+            sel.appendChild(opt);
+        });
+        if (items.includes(valPrevio)) sel.value = valPrevio;
+    }
+
+    function onCambioDepto() {
+        actualizarSelectLocalidades();
+        aplicarFiltros();
+    }
+
+    function actualizarSelectLocalidades() {
+        const deptoSel = document.getElementById('filtro-depto').value;
+        const locsSet = new Set();
+        datosCrudos.forEach(d => {
+            if ((deptoSel === 'TODOS' || d.depto === deptoSel) && d.loc) {
+                locsSet.add(d.loc);
+            }
+        });
+        poblarSelect('filtro-loc', Array.from(locsSet).sort(), 'Todas las localidades');
+    }
+
+    function aplicarFiltros() {
+        const anioSel = document.getElementById('filtro-anio').value;
+        const deptoSel = document.getElementById('filtro-depto').value;
+        const locSel = document.getElementById('filtro-loc').value;
+
+        const filtrados = datosCrudos.filter(d => {
+            if (anioSel !== 'TODOS' && d.anio !== anioSel) return false;
+            if (deptoSel !== 'TODOS' && d.depto !== deptoSel) return false;
+            if (locSel !== 'TODOS' && d.loc !== locSel) return false;
+            return true;
+        });
+
+        let totIns = 0, totAct = 0, totMat = 0, totBen = 0, totInv = 0;
+        filtrados.forEach(d => {
+            totIns += d.inscriptas;
+            totAct += d.activas;
+            totMat += d.maternandos;
+            totBen += d.beneficios;
+            totInv += d.inversion;
+        });
+
+        document.getElementById('tot-inscriptas').innerText = totIns.toLocaleString('es-AR');
+        document.getElementById('tot-activas').innerText = totAct.toLocaleString('es-AR');
+        document.getElementById('tot-maternandos').innerText = totMat.toLocaleString('es-AR');
+        document.getElementById('tot-beneficios').innerText = totBen.toLocaleString('es-AR');
+        document.getElementById('tot-inversion').innerText = '$' + totInv.toLocaleString('es-AR');
+
+        clusterGroup.clearLayers();
+        if (heatLayer) {
+            map.removeLayer(heatLayer);
+            heatLayer = null;
+        }
+
+        const porUbicacion = {};
+        filtrados.forEach(d => {
+            if (!d.coords) return;
+            const clave = `${d.coords[0].toFixed(4)}_${d.coords[1].toFixed(4)}_${d.loc || d.depto}`;
+            if (!porUbicacion[clave]) {
+                porUbicacion[clave] = {
+                    coords: d.coords,
+                    loc: d.loc || d.depto,
+                    depto: d.depto,
+                    inscriptas: 0,
+                    activas: 0,
+                    maternandos: 0,
+                    beneficios: 0,
+                    inversion: 0
+                };
+            }
+            porUbicacion[clave].inscriptas += d.inscriptas;
+            porUbicacion[clave].activas += d.activas;
+            porUbicacion[clave].maternandos += d.maternandos;
+            porUbicacion[clave].beneficios += d.beneficios;
+            porUbicacion[clave].inversion += d.inversion;
+        });
+
+        const puntosAgrupados = Object.values(porUbicacion);
+
+        if (heatmapActivo) {
+            const maxActivas = Math.max(...puntosAgrupados.map(p => p.activas), 1);
+            const heatData = puntosAgrupados
+                .filter(p => p.activas > 0)
+                .map(p => [p.coords[0], p.coords[1], p.activas / maxActivas]);
+
+            heatLayer = L.heatLayer(heatData, {
+                radius: 32,
+                blur: 22,
+                maxZoom: 11,
+                max: 1.0,
+                gradient: {
+                    0.2: '#3b82f6',
+                    0.45: '#22c55e',
+                    0.65: '#eab308',
+                    0.85: '#f97316',
+                    1.0: '#ef4444'
+                }
+            }).addTo(map);
+        } else {
+            puntosAgrupados.forEach(p => {
+                const marker = L.marker(p.coords);
+                marker.bindPopup(`
+                    <div class="popup-titulo">${p.loc}</div>
+                    ${p.depto && p.loc !== p.depto ? `<div class="popup-sub">Dpto. ${p.depto}</div>` : ''}
+                    <table class="popup-tabla">
+                        <tr><td>Inscriptas:</td><td>${p.inscriptas.toLocaleString('es-AR')}</td></tr>
+                        <tr><td>Activas:</td><td>${p.activas.toLocaleString('es-AR')}</td></tr>
+                        <tr><td>Maternandos:</td><td>${p.maternandos.toLocaleString('es-AR')}</td></tr>
+                        <tr><td>Beneficios:</td><td>${p.beneficios.toLocaleString('es-AR')}</td></tr>
+                        <tr><td>Inversión:</td><td>$${p.inversion.toLocaleString('es-AR')}</td></tr>
+                    </table>
+                `);
+                clusterGroup.addLayer(marker);
+            });
+        }
+
+        if ((deptoSel !== 'TODOS' || locSel !== 'TODOS') && puntosAgrupados.length > 0) {
+            if (puntosAgrupados.length === 1) {
+                map.setView(puntosAgrupados[0].coords, 11);
+            } else {
+                const groupBounds = L.latLngBounds(puntosAgrupados.map(p => p.coords));
+                map.fitBounds(groupBounds, { padding: [50, 50] });
+            }
+        }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        const urlGuardada = localStorage.getItem('url_sheets_cordoba');
+        if (urlGuardada) {
+            document.getElementById('input-csv').value = urlGuardada;
+            cargarDatos();
+        }
+    });
+</script>
+</body>
+</html>
