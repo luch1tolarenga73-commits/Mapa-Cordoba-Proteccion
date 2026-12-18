@@ -187,9 +187,11 @@
         center: [-32.15, -63.80],
         zoom: 7,
         minZoom: 7,
+        maxZoom: 18,
         maxBounds: boundsCordoba,
         maxBoundsViscosity: 0.85
     });
+    let datosCrudos = [];
 
     const capaRutas = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         attribution: 'Tiles &copy; Esri',
@@ -222,7 +224,7 @@
 
     let heatLayer = null;
     let heatmapActivo = false;
-    let datosCrudos = [];
+    
 
     function centrarCordoba() {
         if (capaLimiteCordoba) {
